@@ -1,0 +1,17 @@
+{
+  "name": "isupport-v5-vercel",
+  "version": "5.10.0",
+  "private": true,
+  "type": "module",
+  "description": "失智照顧小幫手 LINE Bot v5.10（GAS → Vercel + Supabase）",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "smoke": "node scripts/smoke-test.js",
+    "check-awaits": "node scripts/check-awaits.js"
+  },
+  "dependencies": {
+    "postgres": "^3.4.10"
+  }
+}
