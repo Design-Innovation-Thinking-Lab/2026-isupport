@@ -80,13 +80,18 @@ NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
 M = "{%s}" % NS["m"]
 
 
+def ooxml_unescape(s):
+    """xlsx 會把 XML 不允許的字元寫成 _xHHHH_（例如 \\x84 → _x0084_，字面的 _x 寫成 _x005F_），還原成原字元。"""
+    return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m.group(1), 16)), s)
+
+
 def read_xlsx(path):
     """回傳 {工作表名稱: [[儲存格字串或 None, ...], ...]}（日期儲存格為 Excel 序號）。"""
     z = zipfile.ZipFile(path)
     shared = []
     if "xl/sharedStrings.xml" in z.namelist():
         for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", NS):
-            shared.append("".join(t.text or "" for t in si.iter(M + "t")))
+            shared.append(ooxml_unescape("".join(t.text or "" for t in si.iter(M + "t"))))
     rels = {r.get("Id"): r.get("Target")
             for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
     sheets = {}
@@ -101,7 +106,7 @@ def read_xlsx(path):
                 if t == "s" and v is not None:
                     val = shared[int(v.text)]
                 elif t == "inlineStr":
-                    val = "".join(x.text or "" for x in c.iter(M + "t"))
+                    val = ooxml_unescape("".join(x.text or "" for x in c.iter(M + "t")))
                 else:
                     val = v.text if v is not None else None
                 letters = re.match(r"[A-Z]+", c.get("r")).group(0)

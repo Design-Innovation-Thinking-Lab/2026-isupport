@@ -324,7 +324,9 @@ function _attrs(tag) {
 
 function _texts(xml) {
   return [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
-    .map(m => _xmlDecode(m[1])).join("");
+    .map(m => _xmlDecode(m[1])).join("")
+    // xlsx 把 XML 不允許的字元寫成 _xHHHH_（字面的 _x 寫成 _x005F_），還原成原字元
+    .replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 }
 
 function _isDateFormat(id, custom) {
