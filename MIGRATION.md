@@ -58,14 +58,14 @@
 | 9 | _ageFromBirthYm | lib/careworker.js | 行為變更（#11 台北時區） |
 | 9 | formatPatientProfile | lib/careworker.js | 原樣 |
 | 9 | seedTestPatients | scripts/tools.js | 移到腳本 |
-| 10 | _cellText | scripts/import-duoduo.js | 行為變更（#10 讀 UTC 欄位） |
+| 10 | _cellText | lib/orgsheet.js | 行為變更（#10 讀 UTC 欄位） |
 | 10 | _pad2 | lib/careworker.js | 原樣 |
-| 10 | _normHeader、_isExampleRow、parseDuoduoWorkbook | scripts/import-duoduo.js | 原樣 |
-| 10 | _loadCheckinMap | scripts/import-duoduo.js | 改寫存取 |
+| 10 | _normHeader、_isExampleRow、parseDuoduoWorkbook | lib/orgsheet.js（`parseOrgWorkbook`，改依 `SHEET_FORMAT` 比對欄位標題） | 原樣 |
+| 10 | _loadCheckinMap | lib/orgsheet.js（`loadCheckinMap`，可限定群組） | 改寫存取 |
 | 10 | handleGroupCheckin | lib/careworker.js | 行為變更（#1 不再自動匯入，TODO） |
-| 10 | importDuoduoData | scripts/import-duoduo.js | 移到腳本＋行為變更（#10） |
+| 10 | importDuoduoData | lib/orgsheet.js（`importOrgData`，多機構） | 移到腳本＋行為變更（#10） |
 | 11 | setupPatientsEditTrigger | — | 移除（無 onEdit 觸發器） |
-| 11 | onPatientsEdited | api/cron/health-check.js、scripts/notify-authorized-careworkers.js、import-duoduo.js | 行為變更（#3） |
+| 11 | onPatientsEdited | api/cron/health-check.js、scripts/notify-authorized-careworkers.js、lib/orgsheet.js | 行為變更（#3） |
 | 11 | notifyNewlyAuthorizedCareworkers | lib/careworker.js | 改寫存取（kv） |
 | 12 | _isCwCommand | lib/careworker.js | 原樣 |
 | 12 | handleCareworkerCommand | lib/careworker.js | 改寫存取（kv） |
@@ -113,7 +113,7 @@
 | 26 | healthCheck | lib/bot.js → api/cron/health-check.js | 行為變更（#14） |
 | 27 | setupAllTriggers、removeAllTriggers、listTriggers | — | 移除（vercel.json crons） |
 | 28 | testConfig | scripts/tools.js | 移到腳本（SHEET_ID 那行改顯示 DATABASE_URL、LINE_CHANNEL_SECRET） |
-| 28 | previewDuoduoImport | scripts/import-duoduo.js（`--preview`） | 移到腳本 |
+| 28 | previewDuoduoImport | scripts/import-org.js（`--preview`）；後台「儲存並檢查」 | 移到腳本 |
 | 28 | testStructureVisitReport、testEmbedding、testRAG、testFullResponse、runFullTest | scripts/tools.js | 移到腳本 |
 
 ## 3. 行為變更
@@ -122,7 +122,7 @@
    報到本身（記錄 UID、群組、暱稱，回覆「✅ 已報到…」）照舊；回覆文字不變，其中「稍後會收到開通通知」現在要等研究團隊執行匯入腳本。
 2. **ErrorLog 不再只保留 500 列**：GAS 的 `logError` 每次呼叫 `trimSheet(sheet, 500)`；依移植規範不做刪除，`error_log` 會持續成長。需要時再手動清理。
 3. **onEdit 觸發器（onPatientsEdited）消失**：在資料庫直接改 `patients.careworker_user_ids` 不會立即推播開通通知。
-   改由：`scripts/import-duoduo.js` 匯入後、`scripts/notify-authorized-careworkers.js`（手動立即）、
+   改由：機構試算表匯入後（`lib/orgsheet.js`：群組報到、後台同步、`scripts/import-org.js`）、`scripts/notify-authorized-careworkers.js`（手動立即）、
    每日 health-check cron（最晚隔天）呼叫 `notifyNewlyAuthorizedCareworkers`。
 4. **webhook 簽章驗證（新增）**：`x-line-signature` 不符或未設定 `LINE_CHANNEL_SECRET` → 401，不處理事件。GAS 版沒有驗證。
 5. **`advice_count_` 的 TTL**：沿用原碼的 30 天。但 GAS CacheService 文件記載的上限是 6 小時，原系統實際上計數可能更早歸零（每 5 次建議邀請問卷的頻率因此可能比原系統高）。此外 CacheService 可能提早清除項目，kv 不會，所以 session 等狀態會確實保留到 TTL 為止。
@@ -148,6 +148,11 @@
 ## 4. TODO
 
 ### 朵朵自動匯入（v5.10d，群組報到後）
+> **已實作（2026-12-09，多機構版）**：採「公開連結下載 xlsx」（原本的選項 D 的變形：下載整份 xlsx，不另發佈 CSV）。
+> 每個 LINE 群組在管理後台 `/admin` 設定自己的機構試算表；報到時下載該群組的試算表，只用該群組的報到暱稱補 UID。
+> 程式在 `lib/orgsheet.js`；`scripts/import-duoduo.js` 改為 `scripts/import-org.js`（手動匯入本機檔案用）。
+> 注意：試算表需設為「知道連結的任何人可以檢視」，含個資時請先確認合作單位同意。以下為原本的分析，保留參考。
+
 **需要什麼**：`importDuoduoData` 重新讀取朵朵試算表的三個分頁，並用「服務員」分頁的 **Line 名稱**（找不到才用姓名）比對剛報到的群組暱稱來補 UID，再更新 Patients 並推播。
 **為什麼不能只靠 patients 表**：`patients` 只存服務員**姓名**（`careworker_names`，未開通者加「（未開通）」），沒有 Line 名稱，也沒有朵朵其他欄位；而 Line 暱稱通常不等於本名，只比姓名會漏掉大多數人。照規範不加 Google 憑證，因此停用自動匯入，報到照常記錄。
 

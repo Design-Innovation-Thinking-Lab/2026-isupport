@@ -2,8 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/webhook.js": { "maxDuration": 60 },
+    "api/admin.js": { "maxDuration": 60 },
     "api/cron/*.js": { "maxDuration": 60 }
   },
+  "rewrites": [
+    { "source": "/admin", "destination": "/api/admin" }
+  ],
   "crons": [
     { "path": "/api/cron/daily-stats", "schedule": "0 17 * * *" },
     { "path": "/api/cron/health-check", "schedule": "0 0 * * *" }

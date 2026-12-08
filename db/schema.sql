@@ -185,3 +185,28 @@ create table if not exists kv (
   value      jsonb not null,
   expires_at timestamptz
 );
+
+-- ── line_groups：小幫手所在的 LINE 群組＝機構（多機構版，非 GAS 試算表） ──
+-- 小幫手被加入群組時新增一列（名稱由 LINE API 取得）；管理後台（/admin）設定機構名稱、試算表、
+-- 個案代碼前綴與通知對象。群組有人報到或後台按「立即同步」時讀取 sheet_id 的試算表。
+create table if not exists line_groups (
+  group_id         text primary key,
+  group_name       text,                 -- LINE 群組名稱（後台開啟時更新）
+  picture_url      text,
+  joined_at        timestamptz,
+  left_at          timestamptz,          -- 被移出群組的時間（不刪除，保留設定）
+  org_name         text,                 -- 機構名稱（寫進 patients.source）
+  sheet_id         text,                 -- 機構試算表 ID（需設為「知道連結的任何人可以檢視」）
+  code_prefix      text unique,          -- 個案代碼前綴，例如 DD → DD01、DD02；有個案後不可修改
+  notify_user_ids  text,                 -- 逗號分隔的 LINE UID：同步有問題時推播給誰（空白 → ADMIN_USER_ID）
+  last_sync_at     timestamptz,
+  last_sync_result text
+);
+
+-- ── 所有資料表啟用 RLS（不設 policy）──
+-- 程式以資料表擁有者（postgres）連線，不受影響；Data API 的 anon／authenticated 角色則完全讀寫不到。
+do $$ declare t text; begin
+  for t in select tablename from pg_tables where schemaname = current_schema() loop
+    execute format('alter table %I.%I enable row level security', current_schema(), t);
+  end loop;
+end $$;

@@ -180,7 +180,6 @@ async function testConfig() {
   console.log("CLAUDE_API_KEY:  " + (cfg.claudeApiKey ? "✅ 主要模型" : "❌ 未設定"));
   console.log("GEMINI_API_KEY:  " + (cfg.geminiApiKey ? "✅ 備用模型" : "❌ 未設定"));
   console.log("DATABASE_URL:    " + (cfg.databaseUrl ? "✅" : "❌ 未設定"));   // MIGRATION: 取代 SHEET_ID
-  console.log("DUODUO_SHEET_ID: " + (cfg.duoduoSheetId ? "✅ " + cfg.duoduoSheetId : "❌ 未設定"));
   console.log("LINE_CHANNEL_SECRET: " + (process.env.LINE_CHANNEL_SECRET ? "✅" : "❌ 未設定"));
   console.log("照服員選單：     " + ((await kvGet("RICHMENU_CW_ID")) || "❌ 未建立"));
 }

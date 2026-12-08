@@ -6,6 +6,7 @@
 
 - 家屬模式：onboarding 5 題、依 iSupport ABC 框架追問或給建議、跨對話記憶摘要、回饋與問卷
 - 照服員模式：出發前摘要、服務回報（AI 整理＋確認）、個案提問／一般問題、群組報到
+- 多機構：一個 LINE 群組＝一個機構；在管理後台（`/admin`）為群組設定機構試算表，群組有人「報到」就讀取該試算表並開通照服員
 - RAG：關鍵字優先，沒命中再用 Gemini embedding 語意搜尋（在程式內計算 cosine，不需 pgvector）
 
 ## 檔案結構
@@ -15,6 +16,7 @@
 | `api/webhook.js` | LINE webhook（取代 `doPost`），驗證 `x-line-signature` |
 | `api/cron/daily-stats.js` | 每日統計 `writeDailyStats` |
 | `api/cron/health-check.js` | 健康檢查 `healthCheck`＋開通通知 `notifyNewlyAuthorizedCareworkers` |
+| `api/admin.js` | 機構管理後台（`/admin`）：群組列表、設定機構試算表、立即同步 |
 | `lib/config.js` | 常數、`getConfig`、台北時區日期格式 |
 | `lib/db.js` | Postgres 連線、`kv` 快取（取代 CacheService／PropertiesService） |
 | `lib/log.js` | `logError`、`safeExecute`、`notifyAdmin` |
@@ -22,6 +24,8 @@
 | `lib/ai.js` | RAG、System Prompt、Claude／Gemini 呼叫 |
 | `lib/profiles.js` | 使用者資料、onboarding、session、角色切換 |
 | `lib/careworker.js` | 個案、照服員指令、服務回報、出發前摘要、群組報到 |
+| `lib/orgsheet.js` | 機構試算表：格式對照（`SHEET_FORMAT`）、下載、解析、匯入 Patients；LINE 群組記錄與同步 |
+| `templates/org-sheet-template.xlsx` | 機構試算表範本（服務員、個案、服務時段） |
 | `lib/bot.js` | `processEvent`、`runQA`、回饋、對話紀錄、統計、健康檢查 |
 | `scripts/` | 本機執行的管理工具（見下方） |
 | `db/` | `schema.sql`、試算表匯入 `import_sheets.py`（見 [db/README.md](db/README.md)） |
@@ -37,10 +41,11 @@
 | `CLAUDE_API_KEY` / `GEMINI_API_KEY` | 至少一個 | 語意搜尋需要 `GEMINI_API_KEY` |
 | `DATABASE_URL`（或 `POSTGRES_URL`） | ✅ | Supabase **Transaction pooler**（port 6543） |
 | `CRON_SECRET` | ✅ | cron 端點驗證 |
-| `ADMIN_USER_ID` |  | 錯誤與健康檢查通知 |
-| `DB_SCHEMA`、`MAX_HISTORY`、`USD_TWD_RATE`、`DUODUO_SHEET_ID`、`BOT_NAME`、`ENABLE_ERROR_NOTIFY` |  | 預設值同 GAS |
+| `ADMIN_PASSWORD` | 用後台時 | 機構管理後台的登入密碼（16 字以上亂數） |
+| `ADMIN_USER_ID` |  | 系統管理者：健康檢查通知；群組沒設定通知對象時，接收同步問題 |
+| `DB_SCHEMA`、`MAX_HISTORY`、`USD_TWD_RATE`、`BOT_NAME`、`ENABLE_ERROR_NOTIFY` |  | 預設值同 GAS |
 
-`SHEET_ID`、`CHUNKS_FILE_ID`、`RICHMENU_*_IMAGE_FILE_ID` 不再使用。
+`SHEET_ID`、`CHUNKS_FILE_ID`、`RICHMENU_*_IMAGE_FILE_ID`、`DUODUO_SHEET_ID` 不再使用（機構試算表改在後台逐群組設定）。
 
 ## 部署步驟
 
@@ -63,7 +68,7 @@
    node --env-file=.env.local scripts/setup-rich-menus.js careworker assets/richmenu-careworker.png
    ```
    圖片請放在 `assets/`（2500×843 與 2500×1686，PNG/JPEG，1MB 以內）。
-7. **朵朵資料**：見下方 `import-duoduo.js`。
+7. **機構**：見下方〈機構管理後台〉。
 
 > `node --env-file` 需要 Node 20.6 以上；Node 18 請先 `export` 環境變數再執行。
 
@@ -82,7 +87,7 @@
 
 | 指令 | 用途 |
 |---|---|
-| `node scripts/import-duoduo.js 朵朵.xlsx [--preview]` | 朵朵試算表（下載為 .xlsx）匯入 Patients，用群組報到暱稱補 UID，並推播開通通知；`--preview` 只看不寫 |
+| `node scripts/import-org.js 機構.xlsx --prefix DD --name 機構名稱 [--group 群組ID] [--preview]` | 手動匯入本機的機構試算表（平常由群組報到或後台自動同步，不需要）；`--preview` 只看不寫 |
 | `node scripts/notify-authorized-careworkers.js` | 直接在資料庫填照服員 UID 後，立即推播開通通知（取代試算表的 onEdit 觸發器） |
 | `node scripts/setup-rich-menus.js default\|careworker [圖片]\|delete-all` | 建立／刪除 Rich Menu |
 | `node scripts/tools.js <函式>` | `importKnowledgeBase <chunks.json>`、`fillMissingEmbeddings`、`seedTestPatients`、`backfillDisplayNames`、`backfillConversationLabels`、`setupRoleColumn`、`healthCheck`、`writeDailyStats`、`testConfig`、`testEmbedding`、`testRAG`、`testFullResponse`、`testStructureVisitReport`、`runFullTest` |
@@ -91,11 +96,24 @@
 
 所有腳本都讀環境變數（`DATABASE_URL`、`LINE_TOKEN`…），與正式環境共用同一個資料庫。
 
-### 群組報到之後
+## 機構管理後台（`/admin`）
 
-GAS v5.10d 在群組有人「報到」後會自動讀取朵朵試算表並開通。移植版沒有 Google 憑證，**自動匯入已停用**：
-報到照常記錄在 `group_checkins`；研究團隊看到新的報到後，下載朵朵試算表並執行
-`node scripts/import-duoduo.js 朵朵.xlsx`，名單上的人就會被開通並收到通知。詳見 MIGRATION.md。
+一個 LINE 群組＝一個機構。設定方式：
+
+1. Vercel 設定環境變數 `ADMIN_PASSWORD`（16 字以上亂數），重新部署。
+2. 把小幫手加入機構的 LINE 群組（小幫手會記下群組名稱）。
+3. 開啟 `https://<project>.vercel.app/admin`，用 `ADMIN_PASSWORD` 登入，在該群組填：
+   - **機構名稱**：寫進個案的 `source`
+   - **機構試算表連結**：格式見 `templates/org-sheet-template.xlsx`；共用設定需為「知道連結的任何人可以檢視」
+   - **個案代碼前綴**：1–4 個英文字母（例如 `DD` → DD01、DD02），各群組不可重複，有個案後不能修改
+   - **通知對象**：同步有錯誤或注意事項時推播給誰（LINE UID，可多個；空白時通知 `ADMIN_USER_ID`）
+4. 按「儲存並檢查」：下載並解析試算表（不寫入），回報服務員與個案人數、缺 UID、格式問題。
+5. 照服員在群組輸入「報到」→ 小幫手下載該群組的試算表、用**這個群組**的報到暱稱補上空白的 UID、
+   更新 Patients，並私訊開通通知。後台的「立即同步」做同一件事（試算表改了想馬上更新時用）。
+
+試算表格式集中在 `lib/orgsheet.js` 的 `SHEET_FORMAT`，依欄位標題比對（不依順序）。
+找不到必要欄位（服務員姓名、個案姓名、星期）時整批不匯入並回報；找不到選填欄位、或出現沒有對應的新欄位時，
+照常匯入並列在注意事項。格式改變時只要修改 `SHEET_FORMAT`。
 
 ## 本機測試
 
