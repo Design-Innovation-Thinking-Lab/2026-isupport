@@ -9,6 +9,8 @@
 - 多機構：一個 LINE 群組＝一個機構；在管理後台（`/admin`）為群組設定機構試算表，群組有人「報到」就讀取該試算表並開通照服員
 - RAG：關鍵字優先，沒命中再用 Gemini embedding 語意搜尋（在程式內計算 cosine，不需 pgvector）
 
+> 知識庫 `data/isupport_chunks.json` 整理自 WHO《iSupport for Dementia: Training and support manual for carers of people with dementia》（2019，ISBN 978-92-4-151586-3），依 [CC BY-NC-SA 3.0 IGO](https://creativecommons.org/licenses/by-nc-sa/3.0/igo/) 授權使用，僅供非商業用途；改作內容以相同授權釋出。
+
 ## 檔案結構
 
 | 路徑 | 內容 |
