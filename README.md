@@ -91,7 +91,7 @@
 | `node scripts/notify-authorized-careworkers.js` | 直接在資料庫填照服員 UID 後，立即推播開通通知（取代試算表的 onEdit 觸發器） |
 | `node scripts/setup-rich-menus.js default\|careworker [圖片]\|delete-all` | 建立／刪除 Rich Menu |
 | `node scripts/tools.js <函式>` | `importKnowledgeBase <chunks.json>`、`fillMissingEmbeddings`、`seedTestPatients`、`backfillDisplayNames`、`backfillConversationLabels`、`setupRoleColumn`、`healthCheck`、`writeDailyStats`、`testConfig`、`testEmbedding`、`testRAG`、`testFullResponse`、`testStructureVisitReport`、`runFullTest` |
-| `node scripts/smoke-test.js` | 本機端對端測試（見下方） |
+| `npm test`（＝`node scripts/smoke-test.js`） | 本機端對端測試（見下方）；修改程式後執行 |
 | `node scripts/check-awaits.js` | 檢查所有 async 函式的呼叫處都有 `await` |
 
 所有腳本都讀環境變數（`DATABASE_URL`、`LINE_TOKEN`…），與正式環境共用同一個資料庫。
@@ -119,7 +119,7 @@
 
 ```bash
 npm install
-node scripts/smoke-test.js
+npm test        # 等同 node scripts/smoke-test.js
 # 加上去識別化範例資料：
 SMOKE_XLSX=/path/2026.08.10_iSupport_V5.1_去識別化.xlsx node scripts/smoke-test.js
 ```

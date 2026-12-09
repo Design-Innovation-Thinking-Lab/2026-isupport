@@ -8,6 +8,7 @@
     "node": ">=18.18"
   },
   "scripts": {
+    "test": "node scripts/smoke-test.js",
     "smoke": "node scripts/smoke-test.js",
     "check-awaits": "node scripts/check-awaits.js"
   },
